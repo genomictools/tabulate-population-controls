@@ -21,12 +21,11 @@ workflow summarize_controls {
         | filter { it.last().toInteger() > 0 }
         | TABULATE
         | filter { it.last().toInteger() > 0 }
-        | groupTuple( by: [0,2] )
         | SUMMARIZE
-        | set { summary }
 
     emit:
-    summary = summary
+    variants = TABULATE.out
+    genes    = SUMMARIZE.out
 }
 
 workflow  {

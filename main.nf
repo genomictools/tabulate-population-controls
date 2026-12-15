@@ -18,8 +18,22 @@ category_ch = Channel.of(params.categories.split(','))
 
 // Run the main workflow
 workflow  {
-    summarize_controls( 
+    summary = summarize_controls( 
         cohorts_ch,
         category_ch
     )
+
+    summary.variants
+        | collectFile (
+            keepHeader: true,
+            storeDir: "${params.output_dir}/summary",
+        )
+        { it -> [ "${it[0]}.${it[2]}.variants.tsv", it[3] ] }
+        
+    summary.genes
+        | collectFile (
+            keepHeader: true,
+            storeDir: "${params.output_dir}/summary",
+        )
+        { it -> [ "${it[0]}.${it[2]}.genes.tsv", it[3] ] }
 }

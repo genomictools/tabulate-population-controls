@@ -1,28 +1,29 @@
 process SUMMARIZE {
-    tag "${cohort}:${category}"
+    tag "${cohort}:${key}:${category}"
 
     label 'simple'
     label 'rocker'
 
-    publishDir("${params.output_dir}/summary", mode: 'copy')
+    publishDir("${params.output_dir}/genes", mode: 'copy')
 
     input:
     tuple val(cohort), val(key), val(category), path(file), val(n_variants)
 
     output:
-    tuple val(cohort), val(category),
-          path("${cohort}.${category}.summary.tsv"),
+    tuple val(cohort), val(key), val(category),
+          path("${cohort}.${key}.${category}.gene.tsv"),
           env(n_variants)
 
     script:
     """
     #!/bin/bash
-    echo -e "gene\tnvar\tac\tan\taf\tnhom" > ${cohort}.${category}.summary.tsv
-    cat ${file} | \
+    echo -e "gene\tnvar\tac\tan\taf\tnhom" > ${cohort}.${key}.${category}.gene.tsv
+    awk 'FNR > 1' ${file} | \
     sort -u | \
     awk '
     {
         gene = \$1
+        if (gene == ".") next
         variant_key = gene SUBSEP \$2
 
         if (!(variant_key in seen)) {
@@ -41,9 +42,9 @@ process SUMMARIZE {
         }
     }
     ' \
-    >> ${cohort}.${category}.summary.tsv
+    >> ${cohort}.${key}.${category}.gene.tsv
 
     # Count the number of samples and variants
-    n_variants=\$(wc -l < ${cohort}.${category}.summary.tsv)
+    n_variants=\$(wc -l < ${cohort}.${key}.${category}.gene.tsv)
     """
 }
