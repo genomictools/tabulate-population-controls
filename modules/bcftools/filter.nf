@@ -2,7 +2,7 @@ process FILTER {
     tag "${cohort}:${key}:${category}"
 
     label 'simple'
-	label 'bcftools'
+    label 'bcftools'
 
     publishDir("${params.output_dir}/filtered/", mode: 'copy')
 
@@ -19,58 +19,64 @@ process FILTER {
           env(n_variants)
         
     script:
-    // The VEP field is parsed once; every filter below uses the extracted columns.
-    // Exclusions are evaluated together, as in icr_variants.sh, followed by one category inclusion.
+    def cat_clean  = category.toString().trim()
+    def is_syn     = (cat_clean == "Synonymous")
     def vep_freq   = params.freq_tag == "VEP"
-    def use_cadd   = category in ["High", "Damaging"]
-    def rescue     = params.remove_benign || params.remove_lc || use_cadd
-    def not_path   = "(CLIN_SIG = '.' || CLIN_SIG !~ 'pathogenic')"
+    def use_cadd   = cat_clean in ["High", "Damaging"]
+    def rescue     = !is_syn && (params.remove_benign || params.remove_lc || use_cadd)
+    def is_path    = "(CLIN_SIG ~ 'pathogenic' && CLIN_SIG !~ 'conflicting')"
+    def not_path   = "(CLIN_SIG = '.' || CLIN_SIG !~ 'pathogenic' || CLIN_SIG ~ 'conflicting')"
 
     def cols = []
     def excl = []
     def incl = []
 
-    // Population frequency
+    // Population frequency (applied to ALL categories including Synonymous)
     if (vep_freq) {
         cols << "${params.AF_COL}:Float" << "${params.MAX_AF_COL}:Float"
         excl << "${params.AF_COL} > ${params.AF} || ${params.MAX_AF_COL} > ${params.AF}"
     }
 
-    // Reliability: benign and LC are removed unless pathogenic
-    def unreliable = []
-    if (params.remove_benign) { unreliable << "CLIN_SIG ~ 'benign'" }
-    if (params.remove_lc)     { unreliable << "LoF = 'LC'" }
-    if (unreliable)           { excl << "((${unreliable.join(' || ')}) && ${not_path})" }
-    if (params.remove_vus)    { excl << "CLIN_SIG ~ 'conflicting'" }
+    // Reliability: benign and LC are removed unless pathogenic (skipped for Synonymous)
+    if (!is_syn) {
+        def unreliable = []
+        if (params.remove_benign) { unreliable << "CLIN_SIG ~ 'benign'" }
+        if (params.remove_lc)     { unreliable << "LoF = 'LC'" }
+        if (unreliable)           { excl << "((${unreliable.join(' || ')}) && ${not_path})" }
+        if (params.remove_vus)    { excl << "CLIN_SIG ~ 'conflicting'" }
+    }
 
-    if (rescue || params.remove_vus || category in ["Pathogenic", "Damaging"]) { cols << "CLIN_SIG" }
-    if (params.remove_lc)                                                      { cols << "LoF" }
+    if (rescue || (!is_syn && params.remove_vus) || cat_clean in ["Pathogenic", "Damaging"]) { cols << "CLIN_SIG" }
+    if (!is_syn && params.remove_lc)                                                       { cols << "LoF" }
 
     // Category filters
-    if (category == "Rare") {
+    if (cat_clean == "Rare") {
         // No additional filters for Rare category
-    } else if (category == "Pathogenic") {
-        incl << "CLIN_SIG ~ 'pathogenic' || CLIN_SIG ~ 'likely_pathogenic'"
-    } else if (category == "High") {
+    } else if (cat_clean == "Synonymous") {
+        cols << "Consequence"
+        incl << "Consequence ~ 'synonymous_variant'"
+    } else if (cat_clean == "Pathogenic") {
+        incl << "${is_path}"
+    } else if (cat_clean == "High") {
         cols << "IMPACT"
         incl << "IMPACT='HIGH'"
-    } else if (category == "Damaging") {
+    } else if (cat_clean == "Damaging") {
         cols << "IMPACT"
-        incl << "IMPACT='HIGH' || IMPACT='MODERATE' || CLIN_SIG ~ 'pathogenic'"
-    } else if (category == "PTV") {
+        incl << "IMPACT='HIGH' || IMPACT='MODERATE' || ${is_path}"
+    } else if (cat_clean == "PTV") {
         cols << "Consequence"
         incl << "Consequence~'stop_gained' || Consequence~'frameshift_variant' || Consequence~'splice_acceptor_variant'"
-    } else if (category == "Stop") {
+    } else if (cat_clean == "Stop") {
         cols << "Consequence"
         incl << "Consequence~'stop_gained'"
-    } else if (category == "Splicing") {
+    } else if (cat_clean == "Splicing") {
         cols << "SpliceAI_pred_DS_AG:Float" << "SpliceAI_pred_DS_AL:Float" << "SpliceAI_pred_DS_DG:Float" << "SpliceAI_pred_DS_DL:Float"
         incl << "SpliceAI_pred_DS_AG > ${params.DS} || SpliceAI_pred_DS_AL > ${params.DS} || SpliceAI_pred_DS_DG > ${params.DS} || SpliceAI_pred_DS_DL > ${params.DS}"
     } else {
-        exit "Category: ${category} is not recognized"
+        exit "Category: ${cat_clean} is not recognized"
     }
 
-    // Low CADD is removed unless pathogenic
+    // Low CADD is removed unless pathogenic (skipped for Synonymous)
     if (use_cadd) {
         cols << "CADD_PHRED:Float"
         excl << "(CADD_PHRED < ${params.CADD} && ${not_path})"
@@ -87,10 +93,11 @@ process FILTER {
     #!/bin/bash
     # Apply the filters using bcftools
     bcftools view -f PASS -e 'INFO/lcr=1 || INFO/segdup=1 || INFO/fail_interval_qc=1' -Ou ${file} | \
-    if   [ ${params.AC} -gt 0 ];            then bcftools view -i "${params.AC_COL} >= ${params.AC}" -Ou; else cat; fi | \
     bcftools norm -m -any -Ou | \
     bcftools view -e 'ALT="*"' -Ou | \
-    if   [ "${params.freq_tag}" != "VEP" ]; then bcftools filter -e "${params.AF_COL} > ${params.AF}" -Ou; else cat; fi | \
+    if   [ ${params.AN} -gt 0 ];            then bcftools view -i "${params.AN_COL} >= ${params.AN}" -Ou; else cat; fi | \
+    if   [ ${params.AC} -gt 0 ];            then bcftools view -i "${params.AC_COL} >= ${params.AC}" -Ou; else cat; fi | \
+    if   [ "${params.freq_tag}" != "VEP" ]; then bcftools filter -e "${params.AF_COL} > ${params.AF} || ${params.MAX_AF_COL} > ${params.AF}" -Ou; else cat; fi | \
     if   [ "${params.fix_vep_header}" = "true" ]; then bcftools view -Ov | sed 's/ID=${params.vep_tag},Number=A/ID=${params.vep_tag},Number=./; s/~/,/g' | bcftools view -Ou; else cat; fi | \
     if   [ "$has_cols" = "true" ];          then bcftools +split-vep -a "${params.vep_tag}" -s worst -c "$cols_str" -Ou; else cat; fi | \
     if   [ "$has_excl" = "true" ];          then bcftools view -e "$excl_str" -Ou; else cat; fi | \
@@ -101,7 +108,7 @@ process FILTER {
     # Index the VCF
     tabix ${cohort}.${key}.${category}.vcf.gz
     
-    # Count the number of samples and variants
+    # Count the number of variants
     n_variants=\$(bcftools index -n ${cohort}.${key}.${category}.vcf.gz)
     """
 }

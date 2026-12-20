@@ -20,12 +20,12 @@ process TABULATE {
     """
     #!/bin/bash
     # Get frequency
-    echo -e "gene\tvariant_id\tac\tan\taf\tnhom\tconsequence\timpact\tclinsig\tcadd\n" > ${cohort}.${key}.${category}.tsv
+    echo -e "gene\tvariant_id\tac\tan\taf\tnhom\tconsequence\timpact\tclinsig\tcadd\tlof" > ${cohort}.${key}.${category}.tsv
     bcftools +split-vep \
         -a ${params.vep_tag} \
         -c ${params.aggregate_by} \
         -s worst \
-        -f '%${params.aggregate_by}\t%CHROM:%POS:%REF:%ALT\t%AC_nfe\t%AN_nfe\t%AF_nfe\t%nhomalt_nfe\t%Consequence\t%IMPACT\t%CLIN_SIG\t%CADD_PHRED\n' \
+        -f '%${params.aggregate_by}\t%CHROM:%POS:%REF:%ALT\t%AC_nfe\t%AN_nfe\t%AF_nfe\t%nhomalt_nfe\t%Consequence\t%IMPACT\t%CLIN_SIG\t%CADD_PHRED\t%LoF\n' \
         ${file} \
         >> ${cohort}.${key}.${category}.tsv
 
