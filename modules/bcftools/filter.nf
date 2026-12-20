@@ -88,11 +88,15 @@ process FILTER {
     def cols_str = cols.unique().join(',')
     def excl_str = excl.join(' || ')
     def incl_str = incl.join(' || ')
+    
+    def lcr = params.lcr ? 1 : 0
+    def segdup = params.segdup ? 1 : 0
+    def fail_interval_qc = params.fail_interval_qc ? 1 : 0
 
     """
     #!/bin/bash
     # Apply the filters using bcftools
-    bcftools view -f PASS -e 'INFO/lcr=1 || INFO/segdup=1 || INFO/fail_interval_qc=1' -Ou ${file} | \
+    bcftools view -f PASS -e "INFO/lcr=${lcr} || INFO/segdup=${segdup} || INFO/fail_interval_qc=${fail_interval_qc}" -Ou ${file} | \
     bcftools norm -m -any -Ou | \
     bcftools view -e 'ALT="*"' -Ou | \
     if   [ ${params.AN} -gt 0 ];            then bcftools view -i "${params.AN_COL} >= ${params.AN}" -Ou; else cat; fi | \
