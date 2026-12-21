@@ -89,14 +89,15 @@ process FILTER {
     def excl_str = excl.join(' || ')
     def incl_str = incl.join(' || ')
     
-    def lcr = params.lcr ? 1 : 0
-    def segdup = params.segdup ? 1 : 0
-    def fail_interval_qc = params.fail_interval_qc ? 1 : 0
+    def site_excl = []
+    if (params.lcr)    { site_excl << "INFO/lcr=1" }
+    if (params.segdup) { site_excl << "INFO/segdup=1" }
+    def site_excl_cmd = site_excl ? "-e \"${site_excl.join(' || ')}\"" : ""
 
     """
     #!/bin/bash
     # Apply the filters using bcftools
-    bcftools view -f PASS -e "INFO/lcr=${lcr} || INFO/segdup=${segdup} || INFO/fail_interval_qc=${fail_interval_qc}" -Ou ${file} | \
+    bcftools view -f PASS ${site_excl_cmd} -Ou ${file} | \
     bcftools norm -m -any -Ou | \
     bcftools view -e 'ALT="*"' -Ou | \
     if   [ ${params.AN} -gt 0 ];            then bcftools view -i "${params.AN_COL} >= ${params.AN}" -Ou; else cat; fi | \
